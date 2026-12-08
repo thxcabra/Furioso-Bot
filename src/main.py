@@ -7,6 +7,7 @@ from telegram.ext import (
     filters,
 )
 
+import asyncio
 import logging
 import os
 import random
@@ -26,6 +27,27 @@ from agenda import buscar_proximos_jogos  # noqa: E402
 env_path = Path(__file__).resolve().parent.parent / ".env"
 load_dotenv(dotenv_path=env_path)
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
+
+# Busca e LLM usam requests, que bloqueia: cada pergunta roda numa thread para o bot seguir atendendo os
+# outros. Uma por vez por pessoa, para ninguém ocupar todas as threads sozinho.
+async def responder_sem_travar(update: Update, context: ContextTypes.DEFAULT_TYPE, aviso: str, erro: str, funcao, *args):
+    if context.user_data.get("ocupado"):
+        await update.message.reply_text("✋ Uma de cada vez! Ainda tô vendo a tua última.")
+        return
+
+    context.user_data["ocupado"] = True
+    aguardando = None
+    try:
+        aguardando = await update.message.reply_text(aviso)
+        resposta = await asyncio.to_thread(funcao, *args)
+        await update.message.reply_text(resposta)
+    except Exception:
+        logger.exception("Erro ao responder")
+        await update.message.reply_text(erro)
+    finally:
+        context.user_data["ocupado"] = False
+        if aguardando:
+            await aguardando.delete()
 
 # Comando /start
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -62,16 +84,12 @@ async def menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # Comando /agenda
 async def agenda(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    try:
-        aguardando = await update.message.reply_text("⏳ Deixa eu puxar os jogos da semana...")
-
-        resposta = buscar_proximos_jogos()
-        await update.message.reply_text(resposta)
-        await aguardando.delete()
-
-    except Exception:
-        logger.exception("Erro no comando /agenda")
-        await update.message.reply_text("⚠️ Não consegui puxar a tabela agora... Mas tamo em campo sempre!")
+    await responder_sem_travar(
+        update, context,
+        "⏳ Deixa eu puxar os jogos da semana...",
+        "⚠️ Não consegui puxar a tabela agora... Mas tamo em campo sempre!",
+        buscar_proximos_jogos,
+    )
 
 # Comando /resenha
 async def resenha(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -87,31 +105,29 @@ async def resenha(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # Handler para mensagens comuns
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    try:
-        user_input = update.message.text
-        user_id = update.effective_user.id
-        logger.info("[%s] Pergunta: %s", user_id, user_input)
+    user_input = update.message.text
+    logger.info("[%s] Pergunta: %s", update.effective_user.id, user_input)
+    await responder_sem_travar(
+        update, context,
+        "⏳ Calma aí que tô puxando essa info...",
+        "⚠️ Deu ruim aqui, mas logo volto com a zoeira 🔧",
+        responder_mensagem, user_input,
+    )
 
-        carregando_msg = await update.message.reply_text("⏳ Calma aí que tô puxando essa info...")
-
-        resposta = responder_mensagem(user_input)
-        await update.message.reply_text(resposta)
-        await carregando_msg.delete()
-
-    except Exception:
-        logger.exception("Erro no handle_message")
-        await update.message.reply_text("⚠️ Deu ruim aqui, mas logo volto com a zoeira 🔧")
-
-# Inicializa o bot
-def main():
-    app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
+def montar_app(builder):
+    # Sem concurrent_updates, a biblioteca só pega a próxima mensagem quando termina a atual
+    app = builder.concurrent_updates(True).build()
 
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("menu", menu))
-    app.add_handler(CommandHandler("agenda", agenda))
+    app.add_handler(CommandHandler("agenda", agenda, filters=filters.UpdateType.MESSAGE))
     app.add_handler(CommandHandler("resenha", resenha))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+    app.add_handler(MessageHandler(filters.UpdateType.MESSAGE & filters.TEXT & ~filters.COMMAND, handle_message))
+    return app
 
+# Inicializa o bot
+def main():
+    app = montar_app(ApplicationBuilder().token(TELEGRAM_TOKEN))
     logger.info("Bot está rodando... Ctrl+C para parar.")
     app.run_polling()
 

@@ -9,6 +9,8 @@ from search_web import buscar_conteudo_web
 
 logger = logging.getLogger(__name__)
 
+NADA_ENCONTRADO = "Não achei nada firmeza agora. Mas tô de olho nos portais! 👀"
+
 # Carrega variáveis de ambiente
 env_path = Path(__file__).resolve().parent.parent / ".env"
 load_dotenv(dotenv_path=env_path)
@@ -42,12 +44,14 @@ def chamar_openrouter(user_prompt: str, system_prompt: str) -> str:
         )
         response.raise_for_status()
         data = response.json()
-        return data["choices"][0]["message"]["content"].strip()
+        texto = (data["choices"][0]["message"]["content"] or "").strip()
+        if not texto:
+            raise ValueError("OpenRouter devolveu resposta vazia")
+        return texto
 
     except Exception:
-        logger.exception("Erro ao chamar OpenRouter")
-        logger.error("Resposta bruta: %s", response.text if response is not None else "sem resposta")
-        return ""
+        logger.error("Erro ao chamar OpenRouter. Resposta bruta: %s", response.text if response is not None else "sem resposta")
+        raise
 
 def classificar_pergunta(user_input: str) -> dict:
     user_prompt = f"PERGUNTA:\n{user_input}"
@@ -120,10 +124,13 @@ def responder_mensagem(user_input: str) -> str:
         pergunta_otimizada = ajustar_pergunta_para_busca(user_input)
         conteudo_bruto = buscar_conteudo_web(pergunta_otimizada)
 
-        if not conteudo_bruto or "não encontrei" in conteudo_bruto.lower():
-            return "Não achei nada firmeza agora. Mas tô de olho nos portais! 👀"
+        if not conteudo_bruto:
+            return NADA_ENCONTRADO
 
         resumo = interpretar_conteudo(user_input, conteudo_bruto)
+        # A frase que o prompt interpretador_web manda usar quando o conteúdo não serve
+        if resumo.lower().startswith("não há informação relevante"):
+            return NADA_ENCONTRADO
         resposta = furioso_responde(user_input, resumo)
         return resposta.strip()
 

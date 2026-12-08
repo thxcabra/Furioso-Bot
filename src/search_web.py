@@ -27,6 +27,10 @@ except Exception:
     dominios_confiaveis = []
 
 def buscar_conteudo_web(pergunta: str) -> str:
+    """
+    Busca na Tavily. Devolve "" quando não acha nada e lança exceção quando a busca falha:
+    uma mensagem de erro devolvida como texto viraria "fato" na resposta.
+    """
     try:
         url = "https://api.tavily.com/search"
         headers = {"Content-Type": "application/json"}
@@ -45,21 +49,21 @@ def buscar_conteudo_web(pergunta: str) -> str:
         response.raise_for_status()
         data = response.json()
 
-        resposta = data.get("answer", "").strip()
+        resposta = (data.get("answer") or "").strip()
         if resposta and len(resposta.split()) >= 10:
             logger.info("Tavily retornou resposta direta")
             return resposta
 
         logger.info("Tavily sem resposta direta. Buscando snippets...")
         for r in data.get("results", []):
-            content = r.get("content", "")
+            content = r.get("content") or ""
             if "furia" in content.lower():
                 logger.info("Usando snippet com menção à FURIA")
                 return content.strip()
 
         logger.warning("Nenhuma resposta confiável encontrada")
-        return "Não encontrei nada confiável agora. Melhor conferir no site oficial da FURIA."
+        return ""
 
     except Exception:
-        logger.exception("Erro ao chamar Tavily")
-        return "A web hoje não colaborou... mas tô pronto pra próxima!"
+        logger.error("Erro ao chamar Tavily")
+        raise

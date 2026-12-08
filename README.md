@@ -51,8 +51,8 @@ All prompts live in `src/prompts.json`, so the persona can be tuned without touc
 
 ## Tech stack
 
-- Python 3.9+ (`.python-version` pins 3.11)
-- [python-telegram-bot](https://github.com/python-telegram-bot/python-telegram-bot) 20.7, long polling
+- Python 3.10+ (`.python-version` pins 3.11)
+- [python-telegram-bot](https://github.com/python-telegram-bot/python-telegram-bot) 22, long polling
 - [OpenRouter](https://openrouter.ai) chat completions API (default model `meta-llama/llama-3-8b-instruct`)
 - [Tavily](https://tavily.com) Search API
 - `requests`, `python-dotenv`
@@ -69,6 +69,7 @@ All prompts live in `src/prompts.json`, so the persona can be tuned without touc
 │   ├── agenda.py        # /agenda: match search + regex extraction
 │   ├── prompts.json     # Prompts (in Portuguese)
 │   └── base.json        # Trusted sources sent with every web search
+├── tests/               # Offline tests: python -m unittest discover tests
 ├── .env.example         # Environment variables template
 ├── .python-version
 ├── Procfile             # worker: python src/main.py
@@ -78,7 +79,7 @@ All prompts live in `src/prompts.json`, so the persona can be tuned without touc
 
 ## Getting started
 
-Requirements: Python 3.9+, a Telegram account, and API keys for OpenRouter and Tavily.
+Requirements: Python 3.10+, a Telegram account, and API keys for OpenRouter and Tavily.
 
 ```bash
 git clone https://github.com/thxcabra/Furioso-Bot.git
@@ -115,10 +116,10 @@ The bot uses long polling, so it needs no public domain or open port. Run a sing
 
 - The bot only speaks Portuguese, and only about FURIA.
 - No conversation memory: every message is handled on its own.
-- `src/base.json` is a list of trusted sources (Liquipedia, Leaguepedia, Ubisoft, FURIA's store and social accounts), sent to Tavily to restrict the search. The code sends them as `include_urls`, while Tavily's documented filter is `include_domains`, so the restriction may not be applied.
+- `src/base.json` is a list of trusted sources (Liquipedia, Leaguepedia, Ubisoft, FURIA's store and social accounts), whose domains are sent to Tavily to restrict the search.
 - Answers are only as good as the search results and the model. The prompts tell the model not to invent names or dates, but that isn't guaranteed.
 - `/agenda` finds dates written as `dd/mm/yyyy`, times like `19h30` and opponents after the word "contra", and shows up to three entries. It depends on how the search results are worded.
-- API calls are synchronous (`requests`) inside the async handlers, so the bot answers one message at a time. That's fine for a demo but won't scale to heavy traffic.
+- API calls are synchronous (`requests`) and run in threads, so one person's question doesn't hold up the others. Each person gets one answer at a time.
 
 ## License
 
